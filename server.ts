@@ -167,6 +167,19 @@ void collectDurationPromise('validatePreconditions', validatePreconditions)()
 void collectDurationPromise('cleanupFtpFolder', cleanupFtpFolder)()
 void collectDurationPromise('validateConfig', validateConfig)({})
 
+// Which reverse proxies may set X-Forwarded-For: '' = none (direct), a hop count like '1',
+// or a comma-separated list of proxy IPs/subnets. Trusting every proxy lets clients spoof req.ip.
+function trustedProxies (): false | number | string[] {
+  const setting = String(process.env.TRUST_PROXY ?? config.get<string>('server.trustProxy')).trim()
+  if (setting === '' || setting === 'false' || setting === '0') return false
+  if (/^\d+$/.test(setting)) return Number(setting)
+  if (setting === 'true') {
+    logger.warn('Ignoring trustProxy=true: trusting every proxy lets clients spoof their IP. Set a hop count or proxy addresses instead.')
+    return false
+  }
+  return setting.split(',').map(s => s.trim()).filter(s => s !== '')
+}
+
 function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   /* Locals */
   app.locals.captchaId = 0
@@ -339,11 +352,10 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
 
   // vuln-code-snippet start resetPasswordMortyChallenge
   /* Rate limiting */
-  app.enable('trust proxy')
+  app.set('trust proxy', trustedProxies()) // vuln-code-snippet vuln-line resetPasswordMortyChallenge
   app.use('/rest/user/reset-password', rateLimit({
     windowMs: 5 * 60 * 1000,
-    max: 100,
-    keyGenerator ({ headers, ip }: { headers: any, ip: any }) { return headers['X-Forwarded-For'] ?? ip } // vuln-code-snippet vuln-line resetPasswordMortyChallenge
+    max: 100
   }))
   // vuln-code-snippet end resetPasswordMortyChallenge
 
